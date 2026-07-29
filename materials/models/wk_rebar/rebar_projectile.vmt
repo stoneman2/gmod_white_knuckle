@@ -1,0 +1,5 @@
+"VertexlitGeneric"
+{
+	"$basetexture" "models/wk_rebar/Rebar_Projectile"
+	"$translucent" 0
+}

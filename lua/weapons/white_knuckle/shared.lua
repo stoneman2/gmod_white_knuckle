@@ -1,6 +1,6 @@
 WhiteKnuckle = WhiteKnuckle or {}
 SWEP.PrintName                  = "White Knuckle"
-SWEP.Author                     = "Stoneman"
+SWEP.Author                     = "Stoneman, Sanych"
 SWEP.Contact                    = "@Stoneman on Discord"
 SWEP.Purpose                    = "Climb and swing with your hands. Watch your stamina! You can only hold on edges."
 SWEP.Instructions               = "Credits to Dark Machine Games for the original game that inspired this."
@@ -29,15 +29,15 @@ SWEP.Secondary.DefaultClip      = -1
 SWEP.Secondary.Automatic        = true
 SWEP.Secondary.Ammo             = "none"
 
-// Physics
+-- Physics
 CreateConVar("whiteknuckle_enable_prop_grab", "1", {FCVAR_ARCHIVE, FCVAR_REPLICATED}, "Enable picking up props.", 0, 1)
 
-// Grip and Range
+-- Grip and Range
 CreateConVar("whiteknuckle_grab_distance", "125", {FCVAR_ARCHIVE, FCVAR_REPLICATED}, "How far you can reach to grab a ledge.", 50, 500)
 CreateConVar("whiteknuckle_center_distance", "80", {FCVAR_ARCHIVE, FCVAR_REPLICATED}, "The distance from a grip point where you will hang freely without being pulled in.", 10, 200)
 CreateConVar("whiteknuckle_grab_hull_size", "8", {FCVAR_ARCHIVE, FCVAR_REPLICATED}, "How forgiving the aim is when grabbing. (Size of the trace hull).", 1, 32)
 
-// Swinging Physics
+-- Swinging Physics
 CreateConVar("whiteknuckle_hang_distance", "125", {FCVAR_ARCHIVE, FCVAR_REPLICATED}, "The maximum length of your 'arm' when hanging from a ledge.", 50, 500)
 CreateConVar("whiteknuckle_swing_acceleration", "175", {FCVAR_ARCHIVE, FCVAR_REPLICATED}, "How quickly you gain momentum when swinging.", 50, 1000)
 CreateConVar("whiteknuckle_pull_force", "1.5", {FCVAR_ARCHIVE, FCVAR_REPLICATED}, "The strength of the 'rope' pulling you back when you swing too far.", 0.1, 10)
@@ -49,17 +49,17 @@ CreateConVar("whiteknuckle_jump_force", "325", {FCVAR_ARCHIVE, FCVAR_REPLICATED}
 CreateConVar("whiteknuckle_prop_pull_force", "500", {FCVAR_ARCHIVE, FCVAR_REPLICATED}, "How much force you can exert on a physics prop you are holding.", 100, 5000)
 CreateConVar("whiteknuckle_max_swing_speed", "400", {FCVAR_ARCHIVE, FCVAR_REPLICATED}, "The maximum speed you can swing at.", 100, 5000)
 
-// Stamina
+-- Stamina
 CreateConVar("whiteknuckle_max_stamina", "100", {FCVAR_ARCHIVE, FCVAR_REPLICATED}, "Maximum stamina for each hand.", 10, 1000)
 CreateConVar("whiteknuckle_stamina_regen", "1", {FCVAR_ARCHIVE, FCVAR_REPLICATED}, "Amount of stamina regenerated per tick.", 0, 50)
 CreateConVar("whiteknuckle_jump_stamina_cost", "10", {FCVAR_ARCHIVE, FCVAR_REPLICATED}, "How much stamina it costs to jump from a ledge.", 0, 100)
 CreateConVar("whiteknuckle_stamina_drain", "1", {FCVAR_ARCHIVE, FCVAR_REPLICATED}, "Amount of stamina drained per tick while hanging.", 0, 50)
 
-// Visuals (Client-Side)
+-- Visuals (Client-Side)
 CreateClientConVar("whiteknuckle_sway_amount", "25", true, true, "How much the hands sway when hanging.", 0, 100)
 CreateClientConVar("whiteknuckle_sway_speed", "5", true, true, "How quickly the hands sway when hanging.", 0.1, 20)
 
-// Audio
+-- Audio
 CreateConVar("whiteknuckle_jump_sound_enabled", "1", {FCVAR_ARCHIVE, FCVAR_REPLICATED}, "Enable jump sounds.", 0, 1)
 
 SWEP.StaminaShakeThreshold = 50
@@ -78,6 +78,7 @@ function SWEP:SetupDataTables()
     self:NetworkVar("Bool", 1, "RightGrip")
     self:NetworkVar("Bool", 2, "LeftHeld")
     self:NetworkVar("Bool", 3, "RightHeld")
+    self:NetworkVar("Bool", 4, "InventoryOpened")
     self:NetworkVar("Vector", 0, "LeftGripPosition")
     self:NetworkVar("Vector", 1, "RightGripPosition")
     self:NetworkVar("Vector", 2, "LeftGripEntityOffset")
@@ -87,6 +88,12 @@ function SWEP:SetupDataTables()
     self:NetworkVar("Float", 0, "StaminaLeft")
     self:NetworkVar("Float", 1, "StaminaRight")
 end
+
+function SWEP:GetCenterDistance() return GetConVar("whiteknuckle_center_distance"):GetFloat() end
+function SWEP:GetPullForce() return GetConVar("whiteknuckle_pull_force"):GetFloat() end
+function SWEP:GetCenterPullForce() return GetConVar("whiteknuckle_center_pull_force"):GetFloat() end
+function SWEP:GetSwingDrag() return GetConVar("whiteknuckle_swing_drag"):GetFloat() end
+function SWEP:GetMaxSwingSpeed() return GetConVar("whiteknuckle_max_swing_speed"):GetFloat() end
 
 function SWEP:Initialize()
     self:SetHoldType(self.HoldType)
@@ -98,8 +105,8 @@ function SWEP:Initialize()
     self:SetRightGripEntity(self:GetOwner())
     self:SetLeftGripEntityOffset(Vector(0, 0, 0))
     self:SetRightGripEntityOffset(Vector(0, 0, 0))
-    self:SetStaminaLeft(GetConVar("whiteknuckle_max_stamina"):GetFloat())
-    self:SetStaminaRight(GetConVar("whiteknuckle_max_stamina"):GetFloat())
+    self:SetStaminaLeft(self:GetMaxStamina())
+    self:SetStaminaRight(self:GetMaxStamina())
     return true
 end
 
@@ -123,9 +130,7 @@ function SWEP:PlayJumpSound()
     if not IsValid(self:GetOwner()) then return end
     local voice = self:GetOwner():GetInfoNum("white_knuckle_voice", 1)
 
-    if not GetConVar("whiteknuckle_jump_sound_enabled"):GetBool() then
-        return
-    end
+    if not GetConVar("whiteknuckle_jump_sound_enabled"):GetBool() then return end
 
     if voice == 0 then
         self:GetOwner():EmitSound(table.Random(jump_sounds_male), 45, 100, 0.5)
@@ -146,7 +151,6 @@ local physics_type_whitelist = {
 
 hook.Add("FinishMove", "WhiteKnuckleFinishMove", function(ply, mv)
     if not IsValid(ply) or not ply:Alive() then return end
-
     local wep = ply:GetActiveWeapon()
     if not IsValid(wep) or wep.IsWhiteKnuckle ~= true then return end
 
@@ -156,24 +160,19 @@ hook.Add("FinishMove", "WhiteKnuckleFinishMove", function(ply, mv)
         if SERVER then
             if wep.UseStamina then
                 if wep:GetLeftGrip() then
-                    wep:SetStaminaLeft(math.max(wep:GetStaminaLeft() - GetConVar("whiteknuckle_jump_stamina_cost"):GetFloat(), 0))
+                    wep:SetStaminaLeft(math.max(wep:GetStaminaLeft() - wep:GetJumpStaminaCost(), 0))
                 end
-
                 if wep:GetRightGrip() then
-                    wep:SetStaminaRight(math.max(wep:GetStaminaRight() - GetConVar("whiteknuckle_jump_stamina_cost"):GetFloat(), 0))
+                    wep:SetStaminaRight(math.max(wep:GetStaminaRight() - wep:GetJumpStaminaCost(), 0))
                 end
             end
-
-            // Held jump sound
-            if ply:KeyPressed(IN_JUMP) then
-                wep:PlayJumpSound()
-            end
+            if ply:KeyPressed(IN_JUMP) then wep:PlayJumpSound() end
         end
 
         wep:ReleaseGrip("left")
         wep:ReleaseGrip("right")
 
-        local jumpForce = Vector(0, 0, GetConVar("whiteknuckle_jump_force"):GetFloat())
+        local jumpForce = Vector(0, 0, wep:GetJumpForceVal())
         ply:SetVelocity(Vector(0, 0, jumpForce.z - currentVelocity.z))
         return
     end
@@ -181,33 +180,50 @@ end)
 
 function SWEP:HandleHandGrabs(ply, mv, cmd)
     if not IsValid(ply) or not ply:Alive() then return end
-    if self:GetLeftHeld() then
-        self:AttemptGrab("left")
-    end
+    
+    if self:GetLeftHeld() then self:AttemptGrab("left") end
+    if self:GetRightHeld() then self:AttemptGrab("right") end
 
-    if self:GetRightHeld() then
-        self:AttemptGrab("right")
-    end
-
-    // Grip state management
-    if not ply:KeyDown(IN_ATTACK) then
-        if self:GetLeftGrip() then
-            self:ReleaseGrip("left")
-        end
+    if ply:KeyReleased(IN_ATTACK) then
+        if self:GetLeftGrip() then self:ReleaseGrip("left") end
         self:SetLeftHeld(false)
     end
 
-    if not ply:KeyDown(IN_ATTACK2) then
-        if self:GetRightGrip() then
-            self:ReleaseGrip("right")
-        end
+    if ply:KeyReleased(IN_ATTACK2) then
+        if self:GetRightGrip() then self:ReleaseGrip("right") end
         self:SetRightHeld(false)
     end
+
+    if ply:KeyPressed(IN_ATTACK) then
+        if self:GetInventoryOpened() then
+            if not self:IsLeftHandEmpty() then
+                self:PlaceInInventory("left")
+            else
+                if CLIENT then self:TryPickupInventoryItem("left") end
+            end
+        else
+            if not self:IsLeftHandEmpty() then self:UseItem("left") end
+        end
+    end
+
+    if ply:KeyPressed(IN_ATTACK2) then
+        if self:GetInventoryOpened() then
+            if not self:IsRightHandEmpty() then
+                self:PlaceInInventory("right")
+            else
+                if CLIENT then self:TryPickupInventoryItem("right") end
+            end
+        else
+            if not self:IsRightHandEmpty() then self:UseItem("right") end
+        end
+    end
+
+    if ply:KeyPressed(IN_SCORE) then self:SetInventoryOpened(true) end
+    if ply:KeyReleased(IN_SCORE) then self:SetInventoryOpened(false) end
 end
 
 hook.Add("SetupMove", "WhiteKnuckleClimb", function(ply, mv, cmd)
     if not IsValid(ply) or not ply:Alive() then return end
-
     local wep = ply:GetActiveWeapon()
     if not IsValid(wep) or wep.IsWhiteKnuckle ~= true then return end
 
@@ -223,23 +239,20 @@ hook.Add("SetupMove", "WhiteKnuckleClimb", function(ply, mv, cmd)
     end
 
     if SERVER then
-        // Grounded jump sound
-        if ply:KeyPressed(IN_JUMP) and ply:OnGround() then
-            wep:PlayJumpSound()
-        end
+        if ply:KeyPressed(IN_JUMP) and ply:OnGround() then wep:PlayJumpSound() end
     end
 
     if gripPos then
-        local center_dist_sqr = GetConVar("whiteknuckle_center_distance"):GetFloat() ^ 2
-        local hang_dist = GetConVar("whiteknuckle_hang_distance"):GetFloat()
+        local center_dist_sqr = wep:GetCenterDistance() ^ 2
+        local hang_dist = wep:GetHangDistance()
         local hang_dist_sqr = hang_dist ^ 2
-        local swing_accel = GetConVar("whiteknuckle_swing_acceleration"):GetFloat()
+        local swing_accel = wep:GetSwingAccel()
         local horiz_mult = GetConVar("whiteknuckle_horizontal_swing_mult"):GetFloat()
         local vert_mult = GetConVar("whiteknuckle_vertical_swing_mult"):GetFloat()
-        local pull_force = GetConVar("whiteknuckle_pull_force"):GetFloat()
-        local center_pull_force = GetConVar("whiteknuckle_center_pull_force"):GetFloat()
-        local swing_drag = GetConVar("whiteknuckle_swing_drag"):GetFloat()
-        local max_swing_speed = GetConVar("whiteknuckle_max_swing_speed"):GetFloat()
+        local pull_force = wep:GetPullForce()
+        local center_pull_force = wep:GetCenterPullForce()
+        local swing_drag = wep:GetSwingDrag()
+        local max_swing_speed = wep:GetMaxSwingSpeed()
         
         local currentVelocity = mv:GetVelocity()
         local origin = mv:GetOrigin()
@@ -247,12 +260,16 @@ hook.Add("SetupMove", "WhiteKnuckleClimb", function(ply, mv, cmd)
         local vecToGrip = gripPos - origin
         local distSqr = vecFromGrip:LengthSqr()
 
-        // We're considered hanging, no ground
         ply:SetGroundEntity(NULL)
+
+        if distSqr > (hang_dist * 5) * (hang_dist * 5) then
+            wep:ReleaseGrip("left")
+            wep:ReleaseGrip("right")
+            return
+        end
 
         local newVelocity = currentVelocity
 
-        // Player force acceleration
         local viewAngles = cmd:GetViewAngles()
         local forward, right = viewAngles:Forward(), viewAngles:Right()
         local swingAcceleration = (forward * cmd:GetForwardMove()) + (right * cmd:GetSideMove())
@@ -264,12 +281,10 @@ hook.Add("SetupMove", "WhiteKnuckleClimb", function(ply, mv, cmd)
         swingAcceleration = swingAcceleration + horizontalForce + verticalForce
         local precalc_newvel = currentVelocity + swingAcceleration * FrameTime()
         if precalc_newvel:Length() > max_swing_speed then
-            // TOO FAST! Slow down bucker! Clamp
             precalc_newvel = precalc_newvel:GetNormalized() * max_swing_speed
         end
         newVelocity = precalc_newvel
 
-        // Constant pull towards the grip position if we're not holding any direction keys
         if cmd:GetForwardMove() == 0 and cmd:GetSideMove() == 0 then
             if distSqr > center_dist_sqr then
                 local centerDirection = (gripPos - origin):GetNormalized()
@@ -278,7 +293,6 @@ hook.Add("SetupMove", "WhiteKnuckleClimb", function(ply, mv, cmd)
             end
         end
 
-        // Gravity!
         newVelocity.z = newVelocity.z - (WORLD_GRAVITY * FrameTime() * 0.5)
 
         if distSqr > hang_dist_sqr then
@@ -290,7 +304,6 @@ hook.Add("SetupMove", "WhiteKnuckleClimb", function(ply, mv, cmd)
                 newVelocity = newVelocity - ropeDirection * velocityAlongRope * pull_force
             end
 
-            // If the distance is TOO far, we begin exponential
             if distSqr > (hang_dist * 2) * (hang_dist * 2) then
                 local excessDistance = math.sqrt(distSqr) - hang_dist
                 local pullForce = excessDistance * (pull_force * 6) * FrameTime()
@@ -314,8 +327,7 @@ function SWEP:Think()
     if CLIENT then return end
     local ply = self:GetOwner()
     if not IsValid(ply) or not ply:Alive() then return end
-    
-    // If the entity we're grappling is gone, release
+
     if self:GetLeftGrip() and not IsValid(self:GetLeftGripEntity()) and not self:GetLeftGripEntity():IsWorld() then
         self:ReleaseGrip("left")
     end
@@ -324,7 +336,6 @@ function SWEP:Think()
         self:ReleaseGrip("right")
     end
 
-    // If entity moved, update grip position
     if self:GetLeftGrip() and IsValid(self:GetLeftGripEntity()) and self:GetLeftGripEntity() ~= ply then
         local entity = self:GetLeftGripEntity()
         local offset = self:GetLeftGripEntityOffset()
@@ -341,21 +352,18 @@ function SWEP:Think()
     self:GrabPhysicsThink()
 end
 
-// If the prop isn't frozen and we grab it, we can move it around
 function SWEP:GrabPhysicsThink()
     if CLIENT then return end
     if not GetConVar("whiteknuckle_enable_prop_grab"):GetBool() then return end
     local ply = self:GetOwner()
     if not IsValid(ply) or not ply:Alive() then return end
 
-    // If we are holding a prop, we can move it towards our aim position
     if self:GetLeftGrip() and IsValid(self:GetLeftGripEntity()) and self:GetLeftGripEntity() ~= ply then
         local entity = self:GetLeftGripEntity()
         if entity:IsValid() and entity:GetPhysicsObject():IsValid() and physics_type_whitelist[entity:GetClass()] then
             if entity:GetPhysicsObject():IsMoveable() then
-                local aimPos = ply:GetShootPos() + ply:GetAimVector() * (GetConVar("whiteknuckle_grab_distance"):GetFloat() * 0.4)
-                local gripPos = self:GetLeftGripPosition()
-                local force = (aimPos - gripPos) * GetConVar("whiteknuckle_prop_pull_force"):GetFloat() * FrameTime()
+                local aimPos = ply:GetShootPos() + ply:GetAimVector() * (self:GetGrabDistance() * 0.4)
+                local force = (aimPos - self:GetLeftGripPosition()) * self:GetPropPullForce() * FrameTime()
                 entity:GetPhysicsObject():ApplyForceCenter(force)
             end
         end
@@ -365,9 +373,8 @@ function SWEP:GrabPhysicsThink()
         local entity = self:GetRightGripEntity()
         if entity:IsValid() and entity:GetPhysicsObject():IsValid() and physics_type_whitelist[entity:GetClass()] then
             if entity:GetPhysicsObject():IsMoveable() then
-                local aimPos = ply:GetShootPos() + ply:GetAimVector() * (GetConVar("whiteknuckle_grab_distance"):GetFloat() * 0.4)
-                local gripPos = self:GetRightGripPosition()
-                local force = (aimPos - gripPos) * GetConVar("whiteknuckle_prop_pull_force"):GetFloat() * FrameTime()
+                local aimPos = ply:GetShootPos() + ply:GetAimVector() * (self:GetGrabDistance() * 0.4)
+                local force = (aimPos - self:GetRightGripPosition()) * self:GetPropPullForce() * FrameTime()
                 entity:GetPhysicsObject():ApplyForceCenter(force)
             end
         end
@@ -383,15 +390,12 @@ function SWEP:StaminaThink()
     if CurTime() - self.LastDrainThink < 0.1 then return end
     self.LastDrainThink = CurTime()
 
-    // No drain at all if we don't use stamina
     if self.UseStamina == false then return end
     
-    // If both hands, drain stamina at half the speed.
-    local staminaDrain = GetConVar("whiteknuckle_stamina_drain"):GetFloat()
-    local stamina_regen = GetConVar("whiteknuckle_stamina_regen"):GetFloat()
-    local max_stamina = GetConVar("whiteknuckle_max_stamina"):GetFloat()
+    local staminaDrain = self:GetStaminaDrain()
+    local stamina_regen = self:GetStaminaRegen()
+    local max_stamina = self:GetMaxStamina()
 
-    // Variables to cache
     local isLeftGripping = self:GetLeftGrip()
     local isRightGripping = self:GetRightGrip()
     local isGrounded = self:IsGrounded()
@@ -400,13 +404,10 @@ function SWEP:StaminaThink()
         staminaDrain = staminaDrain * 0.5
     end
 
-
     if isLeftGripping and not isGrounded then
-        if not isGrounded then
-            local staminaLeft = self:GetStaminaLeft() - staminaDrain
-            self:SetStaminaLeft(math.max(staminaLeft, 0))
-            self.LastClimbThink = CurTime()
-        end
+        local staminaLeft = self:GetStaminaLeft() - staminaDrain
+        self:SetStaminaLeft(math.max(staminaLeft, 0))
+        self.LastClimbThink = CurTime()
     else
         if self.NextStaminaRegenLeft < CurTime() then
             local staminaLeft = self:GetStaminaLeft() + stamina_regen
@@ -426,18 +427,12 @@ function SWEP:StaminaThink()
     end
 
     if self:GetStaminaLeft() <= 0 then
-        if isLeftGripping then
-            self:ReleaseGrip("left")
-        end
-
+        if isLeftGripping then self:ReleaseGrip("left") end
         self:SetNextPrimaryFire(CurTime() + 1)
     end
 
     if self:GetStaminaRight() <= 0 then
-        if isRightGripping then
-            self:ReleaseGrip("right")
-        end
-
+        if isRightGripping then self:ReleaseGrip("right") end
         self:SetNextSecondaryFire(CurTime() + 1)
     end
 end
@@ -468,7 +463,7 @@ function SWEP:AttemptGrab(hand)
     if self:GetRightGrip() and hand == "right" then return false end
     local ply = self:GetOwner()
 
-    local grabbable, hitPos, hitEntity = self:FindGrabbable()
+    local grabbable, hitPos, hitEntity = self:FindGrabbable(hand, true)
     if not IsValid(ply) or not ply:Alive() then return false end
 
     if grabbable then
@@ -513,9 +508,7 @@ function SWEP:ReleaseGrip(hand)
         self:SetLeftGripEntity(ply)
         self:SetLeftGripEntityOffset(Vector(0, 0, 0))
 
-        if self:GetStaminaLeft() <= 0 then
-            self:StaminaDrop("left")
-        end
+        if self:GetStaminaLeft() <= 0 then self:StaminaDrop("left") end
     else
         self:SetNextSecondaryFire(CurTime() + 0.25)
         self:SetRightGrip(false)
@@ -523,9 +516,7 @@ function SWEP:ReleaseGrip(hand)
         self:SetRightGripEntity(ply)
         self:SetRightGripEntityOffset(Vector(0, 0, 0))
 
-        if self:GetStaminaRight() <= 0 then
-            self:StaminaDrop("right")
-        end
+        if self:GetStaminaRight() <= 0 then self:StaminaDrop("right") end
     end
 
     self:EmitSound(table.Random(letgo_sounds), 40, math.random(90, 110))
@@ -540,12 +531,10 @@ function SWEP:StaminaDrop(hand)
     end
 end
 
-// Have to use custom grounded check because we are technically never grounded while climbing
 function SWEP:IsGrounded()
     local ply = self:GetOwner()
     if not IsValid(ply) or not ply:Alive() then return false end
 
-    // Hull trace of the player's hull
     local plyhull = ply:OBBMaxs() - ply:OBBMins() * 0.9
     local start = ply:GetPos()
     local endpos = start + Vector(0, 0, -5)
@@ -570,11 +559,14 @@ local function GetClosestPointOnLine(p1, p2, point)
     return p1 + B * t
 end
 
-function SWEP:FindGrabbable()
+function SWEP:FindGrabbable(hand, grab)
+    if grab == nil then grab = false end
+    
     local ply = self:GetOwner()
     if not IsValid(ply) or not ply:Alive() then return false end
+    if self:GetInventoryOpened() then return false end
 
-    local grab_dist = GetConVar("whiteknuckle_grab_distance"):GetFloat()
+    local grab_dist = self:GetGrabDistance()
     local hull_size = GetConVar("whiteknuckle_grab_hull_size"):GetFloat()
     local hull_vec = Vector(hull_size, hull_size, hull_size)
 
@@ -592,15 +584,17 @@ function SWEP:FindGrabbable()
 
     if not aim_tr.Hit or aim_tr.HitSky or aim_tr.HitNoDraw then return false end
 
-    // --- Standard Wall Grab Logic ---
+    if aim_tr.Entity and IsValid(aim_tr.Entity) and aim_tr.Entity.IsWhiteKnuckleItem then
+        self:PickupItem(aim_tr.Entity, hand)
+        return false
+    end
+
     if self.ClimbEdge == false then
         return true, aim_tr.HitPos, aim_tr.Entity, aim_tr.HitNormal
     else
         if WhiteKnuckle and WhiteKnuckle.MapLedgeGrid then
             local nearby_ledges = {}
             local checked_ledges = {}
-            // Search the grid around the *hit position*, not the player's position.
-            // This is more accurate for finding ledges at a distance.
             local cell_x = math.floor(aim_tr.HitPos.x / WhiteKnuckle.GRID_CELL_SIZE)
             local cell_y = math.floor(aim_tr.HitPos.y / WhiteKnuckle.GRID_CELL_SIZE)
             local cell_z = math.floor(aim_tr.HitPos.z / WhiteKnuckle.GRID_CELL_SIZE)
@@ -624,7 +618,6 @@ function SWEP:FindGrabbable()
             if #nearby_ledges > 0 then
                 local best_ledge_pos = nil
                 local best_ledge_normal = nil
-                // The maximum distance the hit point can be from a ledge line to "snap" to it.
                 local snap_distance_sqr = 24 * 24
 
                 for _, ledge in ipairs(nearby_ledges) do
@@ -632,13 +625,12 @@ function SWEP:FindGrabbable()
                     local dist_sqr = point_on_ledge:DistToSqr(aim_tr.HitPos)
 
                     if dist_sqr < snap_distance_sqr then
-                        snap_distance_sqr = dist_sqr // Found a closer ledge, update the snap distance
+                        snap_distance_sqr = dist_sqr
                         best_ledge_pos = point_on_ledge
                         best_ledge_normal = ledge.normal
                     end
                 end
 
-                // If we found a ledge to snap to, we return it as the primary grab target.
                 if best_ledge_pos then
                     return true, best_ledge_pos, game.GetWorld(), best_ledge_normal
                 end
@@ -652,7 +644,6 @@ function SWEP:FindGrabbable()
             })
 
             if tr.Hit and not tr.HitSky and not tr.HitNoDraw then
-                // Trace hit entity that isn't world
                 if not tr.HitWorld then
                     return true, tr.HitPos, tr.Entity, tr.HitNormal
                 end
@@ -662,3 +653,72 @@ function SWEP:FindGrabbable()
 
     return false
 end
+
+hook.Add("HUDPaint", "WhiteKnuckleHUDPaint", function()
+    local ply = LocalPlayer()
+    if not IsValid(ply) or not ply:Alive() then return end
+    local wep = ply:GetActiveWeapon()
+    if not IsValid(wep) or wep:GetClass() ~= "white_knuckle" then return end
+    wep:HandleInventoryDraw()
+end)
+
+hook.Add("ScoreboardShow", "WhiteKnuckleInventory", function()
+    local ply = LocalPlayer()
+    if not IsValid(ply) then return end
+    local wep = ply:GetActiveWeapon()
+    if not IsValid(wep) or wep:GetClass() ~= "white_knuckle" then return end
+    return true
+end)
+
+if CLIENT then
+    hook.Add("PostDrawOpaqueRenderables", "WhiteKnuckleInventoryPanel", function()
+        local ply = LocalPlayer()
+        if not IsValid(ply) then return end
+        local wep = ply:GetActiveWeapon()
+        if not IsValid(wep) or wep:GetClass() ~= "white_knuckle" then return end
+        if wep.HandleInventory then wep:HandleInventory() end
+    end)
+end
+
+if SERVER then
+    util.AddNetworkString("WhiteKnuckle_UseEntity")
+    
+    net.Receive("WhiteKnuckle_UseEntity", function(len, ply)
+        if not IsValid(ply) or not ply:Alive() then return end
+        local wep = ply:GetActiveWeapon()
+        if not IsValid(wep) or wep:GetClass() ~= "white_knuckle" then return end
+        
+        local ent = net.ReadEntity()
+        local hand = net.ReadString()
+        if not IsValid(ent) then return end
+        
+        local dist = ply:GetPos():Distance(ent:GetPos())
+        if dist > GetConVar("whiteknuckle_use_distance"):GetFloat() + 50 then return end
+        
+        local class = ent:GetClass()
+        if class:find("door") or class:find("button") or class:find("keypad") then
+            ent:Use(ply, wep, USE_ON, 0)
+            if GetConVar("whiteknuckle_jump_sound_enabled"):GetBool() then
+                ply:EmitSound("buttons/button9.wav", 50, 100)
+            end
+        elseif class:find("vehicle") then
+            if ply:InVehicle() then ply:ExitVehicle() else ply:EnterVehicle(ent) end
+        elseif class:find("prop_physics") then
+            local phys = ent:GetPhysicsObject()
+            if IsValid(phys) then
+                local dir = (ent:GetPos() - ply:GetPos()):GetNormalized()
+                local force = dir * 5000 * phys:GetMass()
+                phys:ApplyForceCenter(force)
+                if GetConVar("whiteknuckle_jump_sound_enabled"):GetBool() then
+                    ply:EmitSound("physics/metal/metal_box_impact_bullet" .. math.random(1, 3) .. ".wav", 75, 100)
+                end
+            end
+        end
+        
+        net.Start("WhiteKnuckle_UseEntity")
+            net.WriteBool(true)
+        net.Send(ply)
+    end)
+end
+
+include("sv_perks.lua")
